@@ -1,0 +1,143 @@
+# ==========================================================================================
+# 📄 ARCHIVO DE VARIABLES DE ENTORNO (envvars.yml)
+# ==========================================================================================
+#
+# 🎯 PROPÓSITO
+# ------------------------------------------------------------------------------------------
+# Este archivo es para configurar las variables de entorno de CI/CD
+# que se gestionan a nivel de proyecto en GitLab. Permite a los desarrolladores
+# autogestionar las variables de sus aplicaciones para los diferentes ambientes (qa, uat, pro)
+# sin necesidad de solicitarlas al equipo de Integración/Infraestructura.
+#
+#
+# ⚙️ ¿CÓMO FUNCIONA?
+# ------------------------------------------------------------------------------------------
+# 1.  **Definición**: Tú defines o modificas las variables bajo el ambiente correspondiente
+#     (ej. `qa:`, `uat:`, `pro:`).
+#
+# 2.  **Sincronización**: El job `sync_variables` en el pipeline se encarga de leer este
+#     archivo, crear y actualizar las variables en la configuración de CI/CD del proyecto.
+#
+# 3.  **Alcance**: Cada bloque de variables (`qa`, `uat`, `pro`) se asocia automáticamente
+#     al "Environment" correspondiente en GitLab. Esto asegura que, por ejemplo,
+#     `CLUSTER_NAME` de `qa` solo esté disponible en jobs del ambiente `qa`.
+#
+#
+# 🚀 ¿CÓMO EJECUTAR LA SINCRONIZACIÓN?
+# ------------------------------------------------------------------------------------------
+# Para ejecutar el job `sync_variables` y aplicar los cambios de este archivo, tienes
+# dos opciones:
+#
+#   a) **Modo Automático `[sync only]`**:
+#      - Al hacer un commit, incluye la cadena `[sync only]` en el mensaje.
+#        Ej: `git commit -m "feat: actualiza variables de PRO [sync only]"`
+#      - Esto ejecutará un pipeline que **únicamente** corre el job `sync_variables`.
+#
+#   b) **Modo Manual**:
+#      - En un pipeline normal (que no tenga `[sync only]`), ve a la etapa `setup`.
+#      - Ejecuta manualmente el job `sync_variables`. Solo es necesario ejecutarlo cuando
+#        se requiera actualizar las variables.
+#
+# ⚠️ **Importante**: El job `sync_variables` solo aparecerá en el pipeline si este archivo
+#    `envvars.yml` existe en la raíz de tu proyecto.
+#
+#
+# 📝 REGLAS Y ESTRUCTURA (ACTUALIZADAS)
+# ------------------------------------------------------------------------------------------
+# - **Formato**: El archivo debe ser un YAML válido.
+# - **Ambientes**: Las claves permitidas a primer nivel son `qa`, `uat` y `pro`.
+# - **Variables requeridas**:
+#     • Todas las variables que aparecen dentro de cada bloque de ambiente SON **requeridas**
+#       — el job `sync_variables` validará su presencia y fallará si falta alguna.
+#     • **Excepción**: la variable `PROJECT_ZONE y DEPLOY_ROLLOUT_TIMEOUT` son  **opcionales**; puede omitirse si no aplica.
+# - **Variables**: Dentro de cada ambiente, define las variables como pares `CLAVE: "valor"`.
+# - **Validaciones**: El script de sincronización valida automáticamente que:
+#     1. Solo se usen claves permitidas.
+#     2. Todas las claves requeridas estén presentes (salvo `PROJECT_ZONE`).
+#     3. Los valores sean cadenas (strings).
+#   Si una validación falla, el job se detendrá con un error descriptivo.
+#
+#
+# 💡 EJEMPLO DE USO
+# ------------------------------------------------------------------------------------------
+# Si necesitas actualizar una nueva variable `URL_SWAGGER` para el ambiente `pro`:
+#
+# 1.  **Edita este archivo** y añade la línea bajo la sección `pro`:
+#
+#     pro:
+#       CLUSTER_NAME: "cluster-pipeline"
+#       PROJECT_NAME: "gnp-sica"
+#       DOMINIO_NEGOCIO: "autos"
+#       SUB_DOMINIO_NEGOCIO: "autos"
+#       RAMO: "daños"
+#       URL_SWAGGER: "https://gke-soycliente-pro.gnp.com.mx/esd-soy-cliente/v3/api-docs"  #  <---- Nuevo valor variable
+#       ...
+#
+# 2.  **Guarda y haz commit** con el mensaje `[sync only]`:
+#     `git commit -am "feat: se actualiza la variable URL_SWAGGER para Pro [sync only]"`
+#
+# 3.  **Verifica el pipeline**: Un nuevo pipeline se creará y el job `sync_variables`
+#     se ejecutará, actualizando la variable `URL_SWAGGER` con el scope `pro` en GitLab.
+#
+# ==========================================================================================
+qa:
+  CLUSTER_NAME: "cluster-ejemplo"
+  PROJECT_NAME: "gnp-ejemplo"
+
+  STARTUP_PROBE_PERIOD_SECONDS: "5"
+  STARTUP_PROBE_FAILURE_THRESHOLD: "60"
+
+  READINESS_PROBE_INITIAL_DELAY_SECONDS: "30"
+  READINESS_PROBE_PERIOD_SECONDS: "5"
+  READINESS_PROBE_TIMEOUT_SECONDS: "3"
+  READINESS_PROBE_FAILURE_THRESHOLD: "12"
+
+  LIVENESS_PROBE_INITIAL_DELAY_SECONDS: "60"
+  LIVENESS_PROBE_PERIOD_SECONDS: "10"
+  LIVENESS_PROBE_TIMEOUT_SECONDS: "3"
+  LIVENESS_PROBE_FAILURE_THRESHOLD: "6"
+
+uat:
+  CLUSTER_NAME: "cluster-ejemplo"
+  PROJECT_NAME: "gnp-ejemplo"
+
+  STARTUP_PROBE_PERIOD_SECONDS: "5"
+  STARTUP_PROBE_FAILURE_THRESHOLD: "60"
+
+  READINESS_PROBE_INITIAL_DELAY_SECONDS: "30"
+  READINESS_PROBE_PERIOD_SECONDS: "5"
+  READINESS_PROBE_TIMEOUT_SECONDS: "3"
+  READINESS_PROBE_FAILURE_THRESHOLD: "12"
+
+  LIVENESS_PROBE_INITIAL_DELAY_SECONDS: "60"
+  LIVENESS_PROBE_PERIOD_SECONDS: "10"
+  LIVENESS_PROBE_TIMEOUT_SECONDS: "3"
+  LIVENESS_PROBE_FAILURE_THRESHOLD: "6"
+
+pro:
+  # Timeout para kubectl rollout status --timeout
+  # - Propósito: define cuánto tiempo esperar a que el Deployment complete su rollout antes de fallar el job.
+  # - Formato: duración reconocida por kubectl (ej.: "30s", "7m", "15m", "1h").
+  DEPLOY_ROLLOUT_TIMEOUT: "7m"
+
+  CLUSTER_NAME: "cluster-ejemplo"
+  PROJECT_NAME: "gnp-ejemplo"
+
+  DOMINIO_NEGOCIO: "autos"
+  SUB_DOMINIO_NEGOCIO: "autos"
+  RAMO: "daños"
+  URL_SWAGGER: "https://pro.gnp.com.mx/ejemplo/v3/api-docs"
+
+  STARTUP_PROBE_PERIOD_SECONDS: "5"
+  STARTUP_PROBE_FAILURE_THRESHOLD: "60"
+
+  READINESS_PROBE_INITIAL_DELAY_SECONDS: "30"
+  READINESS_PROBE_PERIOD_SECONDS: "5"
+  READINESS_PROBE_TIMEOUT_SECONDS: "3"
+  READINESS_PROBE_FAILURE_THRESHOLD: "12"
+
+  LIVENESS_PROBE_INITIAL_DELAY_SECONDS: "60"
+  LIVENESS_PROBE_PERIOD_SECONDS: "10"
+  LIVENESS_PROBE_TIMEOUT_SECONDS: "3"
+  LIVENESS_PROBE_FAILURE_THRESHOLD: "6"
+  UNIDAD_NEGOCIO: "Finanzas"

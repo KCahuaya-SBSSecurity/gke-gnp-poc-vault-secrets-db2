@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  # ⬇️ IMPORTANTE:
+  # Este nombre debe ser EXACTAMENTE el mismo que el deployment.name.
+  # Ajusta el valor para que coincida con el nombre definido en el Deployment.
+  name: nombre-ejemplo
+  namespace: namespace-ejemplo
+data:
+  ACTUATOR_ENABLED: "true"
+  API_DOC_ENABLED: "true"
+  wst_rootLogger: "INFO"
+
+#  SM_ENV: qa
+#  SM_PATH_SECRET_USER: data/vault/M_Q_GKE_POC_SM/poc-bd-test-acc/username
+#  SM_PATH_SECRET_PASS: data/vault/M_Q_GKE_POC_SM/poc-bd-test-acc/password

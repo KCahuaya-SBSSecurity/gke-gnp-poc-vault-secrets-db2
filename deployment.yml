@@ -1,0 +1,112 @@
+# =========================================================================================
+# ⚠️ EJEMPLO DE DEPLOYMENT Y SERVICE NO PRODUCTIVO
+# Este manifiesto es de referencia para otra tecnología. Adáptalo a tu proyecto.
+# =========================================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aplicacion-modulo-java21
+  namespace: apps # Ej: default o apps
+spec:
+  revisionHistoryLimit: 5  # Guardar 5 versiones anteriores para rollback
+  progressDeadlineSeconds: 1800  # Máximo 30 min para rollout
+  selector:
+    matchLabels:
+      app: aplicacion-modulo-java21  # Debe coincidir con labels del template
+  strategy:
+    type: RollingUpdate  # Actualiza pods sin downtime
+    rollingUpdate:
+      maxSurge: 1  # Permite 1 pod extra durante actualización
+      maxUnavailable: 0  # Ningún pod debe quedar inactivo
+  template:
+    metadata:
+      labels:
+        app: aplicacion-modulo-java21
+    spec:
+      automountServiceAccountToken: false  # Seguridad: no dar token por defecto
+      containers:
+        - name: aplicacion-modulo-java21  # Nombre del contenedor
+          image: ${REGISTRY_IMAGE_GCP}:${TAG}  # Imagen a usar, ej: gcr.io/...:0.1.2
+          ports:
+            - containerPort: 8080  # Puerto obligatorio para el contenedor principal
+          #env:
+          #  - name: DATABASE_DB2_PASSWORD      # Variable de entorno dentro del contenedor
+          #    valueFrom:
+          #      secretKeyRef:
+          #        key: DB_PSWD                # Clave dentro del Secret
+          #        name: db-pwd-cdd            # Nombre del Secret
+          envFrom:
+            - configMapRef:
+                name: aplicacion-modulo-java21
+          securityContext:
+            allowPrivilegeEscalation: false  # No permitir privilegios extra
+            readOnlyRootFilesystem: true     # Sistema de archivos root en solo lectura
+            runAsNonRoot: true               # Proceso no corre como root
+            runAsUser: 10001                 # UID alto recomendado
+            runAsGroup: 10001
+            capabilities:
+              drop:
+                - NET_RAW                    # Eliminar capacidad peligrosa
+            seccompProfile:
+              type: RuntimeDefault           # Perfil seguro por defecto
+          volumeMounts:
+            - name: tmp-dir
+              mountPath: /tmp  # Carpeta temporal writable
+            # 🔒 Ejemplo de Secret (comentado)
+            # - name: secret-vol
+            #   mountPath: /etc/secret  # Carpeta donde se montan secretos
+          resources:
+            requests:
+              memory: ${REQUEST_MEMORY}  # Ej: 400Mi
+            limits:
+              memory: ${LIMITS_MEMORY}  # Ej: 600Mi
+          startupProbe:
+            httpGet:
+              path: /management/health
+              port: 8080
+            periodSeconds: ${STARTUP_PROBE_PERIOD_SECONDS}  # Ej: 5
+            failureThreshold: ${STARTUP_PROBE_FAILURE_THRESHOLD}  # Ej: 60
+          readinessProbe:
+            httpGet:
+              path: /management/health
+              port: 8080
+            initialDelaySeconds: ${READINESS_PROBE_INITIAL_DELAY_SECONDS}  # Ej: 30
+            periodSeconds: ${READINESS_PROBE_PERIOD_SECONDS}  # Ej: 5
+            timeoutSeconds: ${READINESS_PROBE_TIMEOUT_SECONDS}  # Ej: 3
+            failureThreshold: ${READINESS_PROBE_FAILURE_THRESHOLD}  # Ej: 12
+          livenessProbe:
+            httpGet:
+              path: /management/health
+              port: 8080
+            initialDelaySeconds: ${LIVENESS_PROBE_INITIAL_DELAY_SECONDS}  # Ej: 60
+            periodSeconds: ${LIVENESS_PROBE_PERIOD_SECONDS}  # Ej: 10
+            timeoutSeconds: ${LIVENESS_PROBE_TIMEOUT_SECONDS}  # Ej: 3
+            failureThreshold: ${LIVENESS_PROBE_FAILURE_THRESHOLD}  # Ej: 6
+       # =========================================================
+       # 🔧 (Opcional) Sidecars — sin probes y con puertos libres
+       #    * Ejemplo listo para descomentar si lo necesitas:
+       # - name: cloudsql-proxy              # ⟵ coincide con excepciones del pipeline
+       #   image: gcr.io/cloudsql-cloudsql-proxy:2.11
+       #   # ❌ NO readinessProbe / NO livenessProbe
+       #   ports:
+       #     - containerPort: 3306           # ⟵ puerto permitido para sidecar
+       # =========================================================
+
+      volumes:
+        - name: tmp-dir
+          emptyDir: { }                       # Volumen efímero para /tmp (único writable)
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aplicacion-modulo-java21
+  namespace: apps  # Ej: default o apps
+spec:
+  type: NodePort
+  selector:
+    app: aplicacion-modulo-java21
+  ports:
+    - protocol: TCP
+      port: 8080                            # ✅ Requerido por .validate_ports (Service)
+      targetPort: 8080                      # ✅ Debe coincidir con el contenedor principal.

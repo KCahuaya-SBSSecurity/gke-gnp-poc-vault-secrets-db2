@@ -1,0 +1,204 @@
+
+ext {
+
+    checkstyleExclusions = []
+
+    coverageMetrics = [
+            'instruction': 'Coverage',
+            'branch'     : 'Branch Coverage',
+            'line'       : 'Line Coverage',
+            'complexity' : 'Complexity Coverage',
+            'method'     : 'Method Coverage',
+            'class'      : 'Class Coverage'
+    ]
+
+    minCoverageRates = [
+            'instruction': 90,
+            'branch'     : 90,
+            'line'       : 90,
+            'complexity' : 90,
+            'method'     : 100,
+            'class'      : 100
+    ]
+
+    jacocoMinCoverageRates = minCoverageRates
+    jacocoExclusions = [
+            '**/Application.class',
+            '**/config/**'
+    ]
+
+    sonarCoverageExclusions = '**/Application.class,**/config/**'
+
+    colors = [
+            cyan  : "\u001B[36m",
+            green : "\u001B[32m",
+            red   : "\u001B[31m",
+            yellow: "\u001B[33m",
+            purple: "\u001B[35m",
+            reset : "\u001B[0m"
+    ]
+}
+
+checkstyle {
+    configFile = rootProject.file("checkstyle.xml")
+    sourceSets = [project.sourceSets.main]
+}
+
+tasks.withType(Checkstyle).configureEach {
+    reports {
+        xml.required = true
+        html.required = true
+        html.outputLocation.set(layout.buildDirectory.file("reports/checkstyle/checkstyle.html"))
+    }
+    exclude checkstyleExclusions
+}
+
+tasks.withType(Checkstyle).each { checkstyleTask ->
+    checkstyleTask.doLast {
+        def xmlReport = layout.buildDirectory.file("reports/checkstyle/main.xml").get().asFile
+
+        if (!xmlReport.exists()) {
+            println "${colors.red}❌ Reporte XML de Checkstyle no encontrado: ${xmlReport}${colors.reset}"
+            return
+        }
+
+        def parser = new XmlParser()
+        def report = parser.parse(xmlReport)
+        def issues = report.file.collectMany { it.error }
+        def totalIssues = issues.size()
+
+        def issuesByMessage = [:].withDefault { 0 }
+        issues.each { err ->
+            def message = err.@message?.toString()?.trim() ?: "Sin mensaje"
+            issuesByMessage[message]++
+        }
+
+        println "\n${colors.red}╔═════════════════════════════════════════════════════════╗${colors.reset}"
+        println "${colors.yellow}⚠️  Total de advertencias o errores encontrados: ${totalIssues}${colors.reset}"
+        println "${colors.cyan}📊 Desglose por tipo:${colors.reset}"
+        issuesByMessage.each { msg, count ->
+            println "${colors.purple}  🧩 ${msg}:${colors.reset} ${colors.green}${count}${colors.reset}"
+        }
+        println "${colors.red}╚═════════════════════════════════════════════════════════╝${colors.reset}\n"
+
+        if (totalIssues > 0) {
+            throw new GradleException("❌ Se encontraron ${totalIssues} advertencias o errores de Checkstyle. Revisa el reporte para más detalles.")
+        }
+    }
+}
+
+
+tasks.named("build") {
+    finalizedBy(jacocoTestReport)
+}
+
+jacoco {
+    reportsDirectory.set(layout.buildDirectory.dir("reports/jacoco"))
+}
+
+jacocoTestReport {
+    reports {
+        xml.required = true
+        html.required = true
+        html.outputLocation.set(layout.buildDirectory.dir("reports/jacoco"))
+        xml.outputLocation.set(layout.buildDirectory.file("reports/jacocoTestReport.xml"))
+    }
+
+    afterEvaluate {
+        classDirectories.setFrom(files(classDirectories.files.collect {
+            fileTree(dir: it, exclude: jacocoExclusions)
+        }))
+    }
+
+    doLast {
+        coverageVerification("build/reports/jacocoTestReport.xml", jacocoMinCoverageRates)
+    }
+}
+
+coveralls {
+    jacocoReportPath = file("build/reports/jacocoTestReport.xml")
+}
+
+sonarqube {
+    properties {
+        property "sonar.host.url", "http://sonarcloud.gnp.com.mx:9000/"
+        property "file.encoding", "UTF-8"
+        property "sonar.qualitygate.wait", "true"
+
+        property "sonar.coverage.exclusions", sonarCoverageExclusions
+        property "sonar.issue.ignore.multicriteria", "e1"
+        property "sonar.issue.ignore.multicriteria.e1.ruleKey", "java:S105"
+        property "sonar.issue.ignore.multicriteria.e1.resourceKey", "**/*.java"
+        property "sonar.coverage.jacoco.xmlReportPaths", layout.buildDirectory.file("reports/jacocoTestReport.xml").get().asFile.absolutePath
+    }
+}
+
+def mensajeColor(String texto, String color) {
+    return "${colors[color]}${texto}${colors.reset}"
+}
+
+def coverageVerification(jacocoReportPath, minCoverageRates) {
+    def report = file(jacocoReportPath)
+    def reportHtml = layout.buildDirectory.file("reports/jacoco/index.html").get().asFile
+
+    println "\n${colors.purple}==============================================${colors.reset}"
+    println "${colors.cyan}\uD83D\uDCCB Verificando resultados de cobertura${colors.reset}"
+    println "${colors.purple}HTML Report: ${reportHtml}${colors.reset}"
+    println "${colors.purple}==============================================\n${colors.reset}"
+
+    def parser = new XmlParser()
+    parser.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+    parser.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false)
+
+    def results = parser.parse(report)
+
+    def percentage = { it ->
+        if (it != null) {
+            def covered = it.'@covered' as Double
+            def missed = it.'@missed' as Double
+            return ((covered / (covered + missed)) * 100).round(2)
+        }
+        return 100
+    }
+
+    def counters = results.counter
+    def metrics = [:]
+    ext.coverageMetrics.each { internalKey, label ->
+        metrics[label] = percentage(counters.find { it.'@type' == internalKey.toUpperCase() })
+    }
+
+    def failures = []
+    def successes = []
+
+    ext.coverageMetrics.each { internalKey, label ->
+        def value = metrics[label]
+        def limit = minCoverageRates[internalKey]
+
+        def colorValor = value < limit ? "yellow" : "green"
+        def colorLimite = value < limit ? "red" : "cyan"
+
+        def message = "\u2022 ${label} \u2192 cobertura: " +
+                mensajeColor("${value}%", colorValor) +
+                ", mínimo requerido: " +
+                mensajeColor("${limit}%", colorLimite)
+
+        if (value < limit) {
+            failures.add("${colors.red}${message}${colors.reset}")
+        } else {
+            successes.add("${colors.green}${message}${colors.reset}")
+        }
+    }
+
+    if (failures) {
+        println "\n${colors.red}\u274C La cobertura de código ha fallado:${colors.reset}"
+        println "${colors.red}----------------------------------------------------------------${colors.reset}"
+        failures.each { println it }
+        println "${colors.red}----------------------------------------------------------------\n${colors.reset}"
+        throw new GradleException("❌ La cobertura de código ha fallado. Verifica los porcentajes mínimos requeridos.")
+    } else {
+        println "\n${colors.green}\u2705 Todas las métricas de cobertura se cumplieron: ${colors.reset}"
+        println "${colors.green}----------------------------------------${colors.reset}"
+        successes.each { println it }
+        println "${colors.green}----------------------------------------\n${colors.reset}"
+    }
+}

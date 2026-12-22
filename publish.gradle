@@ -1,0 +1,142 @@
+apply plugin: 'maven-publish'
+apply plugin: 'org.springframework.boot'
+
+def colors = [
+        cyan  : "\u001B[36m",
+        green : "\u001B[32m",
+        red   : "\u001B[31m",
+        yellow: "\u001B[33m",
+        purple: "\u001B[35m",
+        blue  : "\u001B[34m",
+        bold  : "\u001B[1m",
+        reset : "\u001B[0m"
+]
+
+def getGitVersion() {
+    try {
+        if (project.hasProperty('gitVersion')) {
+            return project.getProperty('gitVersion')
+        }
+
+        def cmd = ["git", "describe", "--tags", "--abbrev=0"]
+        def proc = cmd.execute()
+        proc.waitFor()
+        def version = proc.in.text.trim()
+
+        return version
+    } catch (Exception e) {
+        println("${colors.red}❌ Error: No se pudo obtener la versión de Git.${colors.reset}")
+        throw new RuntimeException("No se pudo obtener la versión de Git", e)
+    }
+}
+
+project.version = getGitVersion()
+
+tasks.named("bootJar") {
+    manifest {
+        attributes(
+                'Implementation-Title': project.name,
+                'Implementation-Version': project.version,
+                'Implementation-Vendor-Id': project.group,
+                'Implementation-Vendor': 'GNP',
+                'Build-Time': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        )
+    }
+}
+
+tasks.named("jar") {
+    enabled = false
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+            artifact bootJar
+            if (project.hasProperty('NEXUS_URL') && project.NEXUS_URL.contains("maven-snapshots")) {
+                if (!project.version.endsWith('-SNAPSHOT')) {
+                    version = "${project.version}-SNAPSHOT"
+                } else {
+                    version = project.version
+                }
+            }
+        }
+    }
+    repositories {
+        maven {
+            credentials {
+                username = "${nexusUser}"
+                password = "${nexusPassword}"
+            }
+            url = project.hasProperty('NEXUS_URL') ? project.NEXUS_URL : "${nexusUrl}"
+            allowInsecureProtocol = true
+        }
+    }
+}
+
+tasks.withType(AbstractPublishToMaven).configureEach {
+    doLast {
+        String repoUrl = project.hasProperty('NEXUS_URL') ? project.NEXUS_URL : nexusUrl
+        String finalVersion = publication.version
+        String groupPath = convertPackageNameToPath(publication.groupId)
+        String urlString = repoUrl + groupPath + "/" + publication.artifactId + "/" + finalVersion + "/" +
+                publication.artifactId + "-" + finalVersion + ".jar"
+
+        def jarFile = bootJar.archiveFile.get().asFile
+        def jarSize = jarFile.exists() ? String.format("%.2f MB", jarFile.length() / (1024.0 * 1024.0)) : "Archivo no encontrado"
+
+        println " "
+        println " "
+        println "${colors.purple}╔═══════════════════════════════════════════════════════╗${colors.reset}"
+        println "${colors.cyan}${colors.bold}          🚀 Publicación en Nexus completada           ${colors.reset}"
+        println "${colors.purple}╚═══════════════════════════════════════════════════════╝${colors.reset}"
+
+        if (!repoUrl.contains("maven-snapshots")) {
+            println "${colors.yellow}📦 Artefacto en NEXUS:${colors.reset} ${colors.green}${urlString}${colors.reset}"
+        }
+
+        println "${colors.blue}🔗 URL Nexus:${colors.reset} ${repoUrl}"
+        println "${colors.blue}📘 Nombre del Artefacto:${colors.reset} ${publication.artifactId}"
+        println "${colors.blue}🏷️ Grupo del Artefacto:${colors.reset} ${publication.groupId}"
+        println "${colors.blue}📌 Versión del Artefacto:${colors.reset} ${finalVersion}"
+        println "${colors.blue}📁 Tamaño del JAR:${colors.reset} ${jarSize}"
+        println "${colors.purple}═════════════════════════════════════════════════════════${colors.reset}"
+        println "${colors.green}✅ Publicación exitosa.${colors.reset}"
+        println "${colors.cyan}👨‍💻 ══By DC══${colors.reset}"
+        println " "
+        println " "
+
+
+        def infoFile = layout.buildDirectory.file("publication-info.txt").get().asFile
+        infoFile.text =
+                "NEXUS_URL=${repoUrl}\n" +
+                        "GROUP_ID=${publication.groupId}\n" +
+                        "ARTIFACT_ID=${publication.artifactId}\n" +
+                        "GROUP_PATH=${groupPath}\n" +
+                        "FINAL_VERSION=${finalVersion}\n" +
+                        "JAR_URL=${urlString}\n"
+    }
+}
+
+
+static String convertPackageNameToPath(String packageName) {
+    return packageName.replace(".", "/")
+}
+
+tasks.named("publishToMavenLocal") {
+    doFirst {
+        def jarFile = bootJar.archiveFile.get().asFile
+        def jarSize = jarFile.exists() ? String.format("%.2f MB", jarFile.length() / (1024.0 * 1024.0)) : "Archivo no encontrado"
+
+        println "${colors.purple}📦 Publicando Artefacto en Maven Local${colors.reset}"
+        println "${colors.blue}📘 Nombre:${colors.reset} ${bootJar.archiveFile.get().asFile.name}"
+        println "${colors.blue}📌 Versión:${colors.reset} ${project.version}"
+        println "${colors.blue}📁 Tamaño:${colors.reset} ${jarSize}"
+        println "${colors.blue}🔗 URL Repositorio:${colors.reset} ${project.version.endsWith('-SNAPSHOT') ? nexusSnapUrl : nexusUrl}"
+        println "${colors.green}✅ Publicado en Maven Local.${colors.reset}"
+    }
+}
+
+publish {
+    dependsOn assemble
+}

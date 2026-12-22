@@ -1,0 +1,126 @@
+application:
+  title: GKE/GAE/MSV - Plantilla para microservicios
+  description: |
+    ### Plantilla base para microservicios Java con "Arquitectura Hexagonal" y "OpenApi" requerida y que deben seguir los equipos de desarrollo.  
+    - **Ramo:** GMM, VIDA
+    - **Tecnología:** Google Cloud Kubernetes Engine (ejemplo de descripción)
+    - **Apigee:** https://api-qa.oscp.gnp.com.mx/api/ejemplo
+    - **Torre de atención/contacto:** Torre de Arquitectura
+    - **Correo "Project manager":** correo.pm@gnp.com.mx
+    - **Aplicaciones/Clientes que usan el API:** Se usa de guía para desarrollo de microservicios
+  version: 1.0.0
+
+sm-vault:
+  env: ${SM_ENV:dev}
+  projectName: gke-test-app
+  secrets:
+    db-username: ${SM_PATH_SECRET_USER:data/vault/1_N_ST/ddbsynctest_virtual/username}
+    db-password: ${SM_PATH_SECRET_PASS:data/vault/1_N_ST/ddbsynctest_virtual/password}
+    db-username2: ${SM_PATH_SECRET_USER_2:data/vault/1_N_ST/db2_user_unixx/username}    
+    db-password2: ${SM_PATH_SECRET_PASS_2:data/vault/1_N_ST/db2_user_unixx/password}
+spring:
+  #datasource:
+  #  url: jdbc:mysql://10.73.2.117:3306/test-psc-db?useSSL=false&allowPublicKeyRetrieval=true
+  #  username: ${DB_USER:app_user}
+  #  password: ${DB_PASSWORD:app_pass}
+  #  driverClassName: org.h2.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.MySQL8Dialect
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+connection:
+  jdbc:
+    url: jdbc:mysql://172.16.7.86:3306/sbsdbx0398?useSSL=false&allowPublicKeyRetrieval=true
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    #driver-class-name: org.h2.Driver
+# Opcional: connection.hikari es opcional, si no se define se tomaran valores por defecto
+  hikari:
+    maximum-pool-size: 10
+    minimum-idle: 2
+    connection-timeout: 30000
+    idle-timeout: 600000
+    max-lifetime: 1800000
+    pool-name: Primary-HikariCP
+  credential:
+      refresh-interval-ms: 14400000 # 4 horas
+
+connection-secondary:
+  jdbc:
+    url: jdbc:db2://172.16.7.86:50000/TESTDB:currentSchema=users; 
+    driver-class-name: com.ibm.db2.jcc.DB2Driver
+    #driver-class-name: org.h2.Driver
+  hikari:
+    maximum-pool-size: 10
+    minimum-idle: 2
+    connection-timeout: 30000
+    idle-timeout: 600000
+    max-lifetime: 1800000
+    pool-name: Secondary-HikariCP
+  credential:
+    refresh-in: 14400000
+
+management:
+  endpoints:
+    web:
+      base-path: /management
+      exposure:
+        include: "*"
+  endpoint:
+    env:
+      enabled: ${ACTUATOR_ENABLED:false}
+      post:
+        enabled: false
+    health:
+      show-details: always
+      enabled: true
+    info:
+      enabled: true
+    mappings:
+      enabled: ${ACTUATOR_ENABLED:false}
+    restart:
+      enabled: ${ACTUATOR_ENABLED:false}
+    shutdown:
+      enabled: ${ACTUATOR_ENABLED:false}
+
+springdoc:
+  api-docs:
+    path: /api-docs
+    enabled: ${API_DOC_ENABLED:true}
+  swagger-ui:
+    path: /api-docs.html
+    enabled: ${API_DOC_ENABLED:true}
+    filter: true
+  paths-to-exclude: /error
+  override-with-generic-response: false
+
+logging:
+  config: classpath:log/logback-${wst_rootLogger:INFO}.xml
+
+
+gnp:
+  messages:
+    language: es
+  security:
+    auditing:
+      default: ${application.name:${spring.application.name:SYSTEM}}
+    requests:
+      ignoring:
+        - path: "/management/**"
+        - path: "/api-docs*/**"
+        - path: "/webjars/**"
+        - path: "/api-docs/**"
+        - path: "/swagger-ui*/**"
+      authorize:
+        - path: "/entidades*/**"
+          method: GET
+          access: permitAll
+        - path: "/entidades*/**"
+          access: isAuthenticated()
+        - path: "/feign*/**"
+          access: isAuthenticated()
+        - path: "/entidades*/**"
+          method: POST
+          access: permitAll          
+      default-access: denyAll

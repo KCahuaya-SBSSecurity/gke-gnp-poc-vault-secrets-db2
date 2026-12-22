@@ -1,0 +1,5 @@
+rootProject.name = 'aplicacion-modulo-java21'
+
+gradle.rootProject {
+    it.group = 'mx.com.gnp.aplicacion.java21'
+}
